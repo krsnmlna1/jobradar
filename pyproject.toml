@@ -23,6 +23,7 @@ members = [
     "automation/scraper",
     "ai/triage",
 ]
+exclude = ["hf-embed"]
 
 [dependency-groups]
 dev = [
