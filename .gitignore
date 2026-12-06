@@ -7,3 +7,4 @@ __pycache__/
 CLAUDE.md
 STATE.md
 ai/golden/raw/
+infrastructure/caddy/local/

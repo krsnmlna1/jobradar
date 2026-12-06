@@ -63,6 +63,7 @@ services:
       - "443:443"
     volumes:
       - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./infrastructure/caddy/local:/etc/caddy/local:ro
       - caddy_data:/data
     depends_on:
       - api

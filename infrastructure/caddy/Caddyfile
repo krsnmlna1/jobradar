@@ -1,4 +1,7 @@
 {$SITE_ADDRESS:localhost} {
+	# Host-local routes (not in git): infrastructure/caddy/local/*.caddy
+	import /etc/caddy/local/*.caddy
+
 	@read {
 		method GET HEAD
 		path /health /jobs /jobs/*
