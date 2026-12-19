@@ -15,19 +15,30 @@ The code is split into three modules, and only one of them knows about the other
 website uses, `www.kalibrr.id/kjs/job_board/search`, with `is_work_from_home=true`, and maps each
 raw job to the payload that `POST /jobs` expects. No browser is involved.
 
-All postings are fetched in a single request (`limit=200`, `offset=0`) instead of paging through
-with `offset`. The order of the listing is not stable: it is not sorted by date, and positions
-shift between requests made minutes apart. Paging over an order like that can return the same
-posting twice and skip another without any error, so one wide request is used as a single
-snapshot.
+Kalibrr returns at most 100 postings per request, so the listing is fetched in pages.
+`fetch_page` asks for one page of 100 at a given `offset`. `fetch_listing` reads `count` from
+the first page and keeps requesting until its offset reaches `count`, never past it, because an
+offset past the end returns unrelated postings (see below). Postings are collected in a dict
+keyed by Kalibrr's job id, so a posting that appears on two pages is kept once.
+
+Paging has a catch. The order of the listing is not stable: it is not sorted by date, and
+positions shift between requests made minutes apart. A posting can move from the second page to
+the first between two requests, and then it is fetched twice while another posting is skipped,
+without any error. In three back-to-back tests on 19 Dec 2026, two of them ended with 126 unique
+postings out of a `count` of 127. `fetch_snapshot` handles this by fetching the whole listing
+again, up to three times, until the number of unique postings matches `count`. If it still does
+not match after the last attempt, that result is passed on and `extract_jobs` rejects it.
 
 `extract_jobs` refuses a response it cannot trust, and raises `ValueError` in two cases:
 
 - `from_alternative` is true. When a search has no results (for example an offset past the end),
   Kalibrr silently returns unrelated "alternative" postings instead of an empty list, together
   with a much larger `count`.
-- The number of postings returned differs from `count`. This catches a server-side cap on
-  `limit`, which would otherwise look like a normal run with some postings missing.
+- The number of unique postings differs from `count`. This catches a snapshot with postings
+  missing, whether from a shifting order or a change in the page cap, which would otherwise
+  look like a normal run. This check is what caught Kalibrr's cap: from the daily run of
+  18 Dec 2026 (WIB), a request with `limit=200` returned 100 postings against a `count` of
+  127, and every run failed until paging was added.
 
 `client.py` knows how to talk to Layer 1. `send_job` posts one payload to `/jobs` under the
 base URL it is given and returns the response.
@@ -164,9 +175,10 @@ up partway through the retry window. Timer runs on the search endpoint have fini
 including a catch-up that fired on resume ten seconds before Wi-Fi reconnected, which the DNS
 wait in `ExecStartPre` held until the network was back.
 
-`limit=200` is a fixed number. If the work-from-home listing grows past it, the run fails on the
-`count` check rather than storing a partial set. Whether Kalibrr caps `limit` below some larger
-value has not been tested.
+The page size of 100 is the cap Kalibrr enforced as of 19 Dec 2026. Earlier the same endpoint
+accepted much larger values, so the cap can change again. If it drops below 100, pages come back
+short, the unique count falls below `count`, and the run fails on the `count` check rather than
+storing a partial set.
 
 Closed postings are not tracked. A posting that disappears from the listing stays in the
 database as if it were still open.
@@ -178,9 +190,10 @@ includes postings outside Indonesia, and region names are inconsistent (the same
 appears under more than one name), so exact string matching would leak anyway.
 
 The tests in `tests/` cover `extract_jobs` only: one healthy response recorded from Kalibrr,
-and one for each `ValueError` branch. `fetch_listing` and `to_job_in` have no tests, and the
-branch where a posting has no location data, and `location` falls back to `None`, has never
-been exercised by real data.
+and one for each `ValueError` branch. `fetch_page`, `fetch_listing`, `fetch_snapshot` and
+`to_job_in` have no tests, so paging, deduplication by id and the retry were verified only by
+dry runs against the live endpoint. The branch where a posting has no location data, and
+`location` falls back to `None`, has never been exercised by real data.
 
 `playwright` is still listed as a dependency, although scraping no longer uses a browser. The
 only code that imports it is `probe.py`, a leftover exploration script.
