@@ -5,7 +5,7 @@ import sys
 import httpx
 
 from scraper.client import send_job
-from scraper.kalibrr import LISTING_URL, extract_jobs, fetch_listing, to_job_in
+from scraper.kalibrr import LISTING_URL, extract_jobs, fetch_snapshot, to_job_in
 
 
 def main():
@@ -19,7 +19,7 @@ def main():
                         help="Base URL of the jobradar API (default: %(default)s)")
     args = parser.parse_args()
 
-    data = fetch_listing(LISTING_URL)
+    data = fetch_snapshot(LISTING_URL)
     jobs = extract_jobs(data)
     failed = False
     try:

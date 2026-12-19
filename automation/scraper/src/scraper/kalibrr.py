@@ -2,13 +2,41 @@ import httpx
 
 LISTING_URL = "https://www.kalibrr.id/kjs/job_board/search"
 
-def fetch_listing(url):
-    response = httpx.get(url, params={"limit": 200, "offset": 0,
+PAGE_SIZE = 100
+
+
+def fetch_page(url, offset):
+    response = httpx.get(url, params={"limit": PAGE_SIZE, "offset": offset,
                                       "is_work_from_home": "true"},
                          headers={"User-Agent": "Mozilla/5.0"},
                          )
     response.raise_for_status()
     return response.json()
+
+
+def fetch_snapshot(url, attempts=3):
+    for _ in range(attempts):
+        data = fetch_listing(url)
+        if data["from_alternative"] or len(data["jobs"]) == data["count"]:
+            return data
+    return data
+
+
+def fetch_listing(url):
+    first = fetch_page(url, 0)
+    count = first["count"]
+    alternative = first["from_alternative"]
+    by_id = {job["id"]: job for job in first["jobs"]}
+    offset = PAGE_SIZE
+    while offset < count:
+        page = fetch_page(url, offset)
+        alternative = alternative or page["from_alternative"]
+        for job in page["jobs"]:
+            by_id[job["id"]] = job
+        offset += PAGE_SIZE
+    return {"count": count, "jobs": list(by_id.values()),
+            "from_alternative": alternative}
+
 
 def extract_jobs(data: dict):
     if data["from_alternative"]:
