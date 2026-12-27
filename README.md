@@ -1,32 +1,69 @@
 # jobradar
 
-A job-hunting pipeline, built in layers.
+A job-hunting pipeline. Once a day it collects remote job postings, drops the ones it has already
+seen, asks a language model whether each new posting is worth reading, and sends the result to
+Telegram.
 
-Layer 1 is a job-ingest API. It accepts postings over HTTP, stores them in PostgreSQL, and
-serves them back. Ingestion is idempotent, so the same posting can arrive twice without
-producing a duplicate row. The code lives in [`software/api`](software/api), and its README
-covers setup, the endpoints, the logging format, and the gaps that are still open.
+```text
+Kalibrr search API
+      |
+      v
+  scraper  ---- HTTP ---->  API  ---->  PostgreSQL  ---->  triage  ---->  Telegram
+```
 
-Later layers add scraping, scoring, and deployment on top of the same database. They land as
-sibling folders in this workspace rather than as separate repositories, because they are
-layers of one product and deserve one history.
+| Layer | Folder | What it does |
+|---|---|---|
+| 1 | [`software/api`](software/api) | FastAPI service that validates, stores, and serves postings. Sending the same posting twice never creates a second row. |
+| 2 | [`automation/scraper`](automation/scraper) | Fetches every work-from-home posting from Kalibrr, and stops with an error instead of storing a partial set. |
+| 3 | [`ai/triage`](ai/triage) | Reads each new posting against [a written profile](ai/profile.md), records `pursue` or `skip` with a reason, and sends the verdicts to Telegram. |
+
+Each folder has its own README with setup, design decisions, and the gaps that are still open.
+
+## How good is the triage step
+
+It is measured against 37 postings labelled by hand before any model output existed. In the latest
+recorded run (25 Oct 2026), all 3 postings it marked `pursue` were correct, but it found only 3 of the
+7 good ones. That is why skipped postings are not thrown away: they are sent to Telegram as one digest,
+so a person can still catch a miss. The [triage README](ai/triage/README.md#evaluation) has both runs
+and what goes wrong.
+
+## Running it with Docker
+
+`compose.yaml` runs PostgreSQL, the API, the scraper, the triage job, and Caddy as an optional public
+front that only exposes read endpoints.
+
+```sh
+cp .env.example .env              # then set POSTGRES_PASSWORD
+docker compose up -d --build      # PostgreSQL and the API, on 127.0.0.1:8001
+docker compose run --rm scraper   # one scrape run
+```
+
+The triage job also needs AWS credentials for Amazon Bedrock and a Telegram bot token and chat id, set
+in the same `.env`. `compose.yaml` lists the variable names. The first command calls a paid model:
+
+```sh
+docker compose run --rm triage                  # classify the postings that have no verdict yet
+docker compose run --rm triage triage-notify    # send the unsent verdicts to Telegram
+```
 
 ## Layout
 
 ```text
 .
+├── compose.yaml       the whole pipeline in containers
 ├── pyproject.toml     workspace root, virtual (package = false)
 ├── software/
-│   ├── api/           Layer 1: jobradar, the ingest and read API
+│   ├── api/           Layer 1: ingest and read API
 │   └── python/        career-hello, a smoke test from the environment setup
-├── automation/        planned
-├── ai/                planned
-├── security/          planned
-└── infrastructure/    planned
+├── automation/
+│   └── scraper/       Layer 2: Kalibrr scraper
+├── ai/
+│   ├── profile.md     the rules the triage step reads
+│   ├── golden/        hand labels for the evaluation
+│   └── triage/        Layer 3: verdicts, evaluation, Telegram messages
+└── infrastructure/
+    └── caddy/         reverse proxy config
 ```
-
-Folders are split by skill domain rather than by job title, since any one job is a combination
-of several domains.
 
 ## Working in this repo
 
